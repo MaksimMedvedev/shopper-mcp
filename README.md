@@ -28,6 +28,40 @@ docker run -i --rm --init --shm-size=1g eduard256/ozon-mcp-server:latest
 
 Флаги обязательны: `-i` — stdin для stdio, `--init` — корректное завершение Chromium, `--shm-size=1g` — память для браузера.
 
+Чтобы направить трафик Chromium через прокси, передайте настройки серверу через переменные окружения:
+
+```bash
+docker run -i --rm --init --shm-size=1g \
+  -e SHOPPER_PROXY_SERVER=http://proxy.example.ru:3128 \
+  -e SHOPPER_PROXY_USERNAME=login \
+  -e SHOPPER_PROXY_PASSWORD=password \
+  eduard256/ozon-mcp-server:latest
+```
+
+`SHOPPER_PROXY_SERVER` принимает адрес HTTP(S) или SOCKS5 прокси, например `socks5://proxy.example.ru:1080`. Для прокси без авторизации достаточно указать только адрес. Переменная `SHOPPER_PROXY_BYPASS` задаёт список хостов, разделённых запятыми, которые нужно открывать напрямую. Настройка действует на весь трафик браузера. Прокси с российским выходным IP может помочь при региональной блокировке, но сам по себе не снимает ограничения или антибот-проверки Ozon.
+
+## Подключение к локальному Chrome
+
+`SHOPPER_CDP_ENDPOINT=http://127.0.0.1:9222` подключает MCP к Chrome через DevTools Protocol. Chrome должен быть запущен с `--remote-debugging-port=9222`, а MCP — на той же машине. Для актуальных версий Chrome укажи отдельный `--user-data-dir`; так можно запустить отдельное окно Chrome, войти в Ozon при необходимости и оставить основной профиль нетронутым. Уже запущенный обычный Chrome нельзя подключить задним числом.
+
+Примеры запуска Chrome с отдельным профилем:
+
+```bash
+# macOS
+/Applications/Google\ Chrome.app/Contents/MacOS/Google\ Chrome --remote-debugging-port=9222 --user-data-dir="$HOME/Library/Application Support/shopper-mcp/chrome-profile"
+
+# Linux
+google-chrome --remote-debugging-port=9222 --user-data-dir="$HOME/.config/shopper-mcp/chrome-profile"
+```
+
+В Windows PowerShell:
+
+```powershell
+& "$env:ProgramFiles\Google\Chrome\Application\chrome.exe" --remote-debugging-port=9222 --user-data-dir="$env:LOCALAPPDATA\shopper-mcp\chrome-profile"
+```
+
+В режиме CDP прокси настраивается в самом Chrome (например, его параметром `--proxy-server` или настройками браузера); `SHOPPER_PROXY_*` используется только для Chromium, который запускает MCP. Не публикуй порт 9222 в локальную сеть: CDP даёт полный контроль над браузером.
+
 ## Установка в ваш клиент
 
 Инструкция под каждую систему — отдельным файлом:

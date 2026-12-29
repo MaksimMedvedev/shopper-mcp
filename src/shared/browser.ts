@@ -2,11 +2,12 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { chromium, type BrowserContext, type Page } from 'patchright';
+import { chromium, type Browser, type BrowserContext, type Page } from 'patchright';
 import { config } from '../config.js';
 import { log } from '../log.js';
 
 let contextPromise: Promise<BrowserContext> | null = null;
+let cdpBrowser: Browser | null = null;
 let mac: { userAgent: string; brands: { brand: string; version: string }[] } | null = null;
 const siteTabs = new Map<string, { page: Page; idleTimer?: NodeJS.Timeout }>();
 
@@ -30,9 +31,33 @@ function clearContainerProfileLock(): void {
 }
 
 async function launch(): Promise<BrowserContext> {
+  mac = null;
+  if (config.cdpEndpoint) {
+    const browser = await chromium.connectOverCDP(config.cdpEndpoint);
+    const context = browser.contexts()[0];
+    if (!context) {
+      await browser.close();
+      throw new Error('Chrome connected over CDP but has no browser context');
+    }
+    cdpBrowser = browser;
+    browser.on('disconnected', () => {
+      if (cdpBrowser === browser) cdpBrowser = null;
+      contextPromise = null;
+      siteTabs.clear();
+    });
+    log('attached to Chrome over CDP');
+    return context;
+  }
+
   ensureChromium();
   if (config.inContainer) clearContainerProfileLock();
-  const options = { channel: 'chromium', headless: config.headless, locale: config.locale, viewport: { width: 1280, height: 800 } };
+  const options = {
+    channel: 'chromium',
+    headless: config.headless,
+    locale: config.locale,
+    viewport: { width: 1280, height: 800 },
+    ...(config.proxy ? { proxy: config.proxy } : {}),
+  } satisfies Parameters<typeof chromium.launchPersistentContext>[1];
   let context = await chromium.launchPersistentContext(config.profileDir, options);
 
   // Headless Chromium puts "HeadlessChrome" into its User-Agent and sites block it.
@@ -149,5 +174,8 @@ export async function closeBrowser(): Promise<void> {
   const pending = contextPromise;
   contextPromise = null;
   const context = await pending?.catch(() => null);
-  await context?.close().catch(() => undefined);
+  const browser = cdpBrowser;
+  cdpBrowser = null;
+  if (browser) await browser.close().catch(() => undefined); // disconnect; leave the user's Chrome running
+  else await context?.close().catch(() => undefined);
 }
